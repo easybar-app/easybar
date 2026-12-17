@@ -23,6 +23,8 @@ init_repository() {
   local fixture="$2"
 
   git -C "$root" init -q
+  git -C "$root" config commit.gpgsign false
+  git -C "$root" config tag.gpgsign false
   git -C "$root" config user.name test
   git -C "$root" config user.email test@example.com
   printf '%s\n' "$fixture" >"$root/fixture.txt"

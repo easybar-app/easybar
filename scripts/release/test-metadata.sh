@@ -22,6 +22,8 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 git -C "$tmp_dir" init -q
+git -C "$tmp_dir" config commit.gpgsign false
+git -C "$tmp_dir" config tag.gpgsign false
 git -C "$tmp_dir" -c user.name=test -c user.email=test@example.com \
   commit --allow-empty -qm fixture
 
