@@ -181,40 +181,9 @@ lint-prettier: ## Check tracked Markdown, YAML, and JSON formatting.
 
 ##@ Cleanup
 
+clean-dist: export CLEAN_DIST_DIR := $(DIST_DIR)
 clean-dist: ## Remove distribution output.
-	@project_root="$$(pwd -P)"; \
-		case "$(DIST_DIR)" in \
-			/*) dist="$(DIST_DIR)" ;; \
-			*) dist="$$project_root/$(DIST_DIR)" ;; \
-		esac; \
-		if [ -L "$$dist" ]; then \
-			echo "Distribution directory must not be a symbolic link: $$dist" >&2; \
-			exit 2; \
-		fi; \
-		dist="$$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$$dist")"; \
-		if [ "$$dist" = / ]; then \
-			echo "Distribution directory must not be the filesystem root" >&2; \
-			exit 2; \
-		fi; \
-		case "$$project_root" in \
-			"$$dist" | "$$dist"/*) \
-				echo "Distribution directory must not be the project root or one of its parents: $$dist" >&2; \
-				exit 2 ;; \
-		esac; \
-		case "$$dist" in \
-			"$$project_root/.git" | "$$project_root/.git"/*) \
-				echo "Distribution directory must not be inside Git metadata: $$dist" >&2; \
-				exit 2 ;; \
-		esac; \
-		case "$$dist" in \
-			"$$project_root"/*) \
-				relative="$${dist#"$$project_root/"}"; \
-				tracked="$$(git ls-files -- ":(literal)$$relative")"; \
-				if [ -n "$$tracked" ]; then \
-					echo "Distribution directory contains tracked project files: $$dist" >&2; \
-					exit 2; \
-				fi ;; \
-		esac; \
+	@dist="$$(python3 scripts/build/distribution-path.py "$$CLEAN_DIST_DIR")" || exit 2; \
 		rm -rf "$$dist"
 
 clean: clean-dist ## Remove SwiftPM and distribution output.

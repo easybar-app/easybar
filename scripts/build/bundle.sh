@@ -115,16 +115,6 @@ stage_writable_file() {
   install -m 0644 "$source" "$destination"
 }
 
-# Returns an absolute path with existing symlinks resolved.
-canonical_path() {
-  python3 - "$1" <<'PY_PATH'
-import os
-import sys
-
-print(os.path.realpath(sys.argv[1]))
-PY_PATH
-}
-
 require_command swift
 require_command git
 require_command install
@@ -140,44 +130,7 @@ require_command python3
 # Reject malformed versions before resolving dependencies or changing distribution output.
 python3 "$project_root/scripts/build/stamp.py" bundle-version --version "$version" >/dev/null
 
-case "$dist_dir" in
-/*) ;;
-*) dist_dir="$project_root/$dist_dir" ;;
-esac
-if [ -L "$dist_dir" ]; then
-  echo "Distribution directory must not be a symbolic link: $dist_dir" >&2
-  exit 2
-fi
-dist_dir="$(canonical_path "$dist_dir")"
-
-if [ "$dist_dir" = / ]; then
-  echo "Distribution directory must not be the filesystem root" >&2
-  exit 2
-fi
-
-case "$project_root" in
-"$dist_dir" | "$dist_dir"/*)
-  echo "Distribution directory must not be the project root or one of its parents: $dist_dir" >&2
-  exit 2
-  ;;
-esac
-
-case "$dist_dir" in
-"$project_root/.git" | "$project_root/.git"/*)
-  echo "Distribution directory must not be inside Git metadata: $dist_dir" >&2
-  exit 2
-  ;;
-esac
-
-case "$dist_dir" in
-"$project_root"/*)
-  relative_dist_dir=${dist_dir#"$project_root/"}
-  if [ -n "$(git -C "$project_root" ls-files -- ":(literal)$relative_dist_dir")" ]; then
-    echo "Distribution directory contains tracked project files: $dist_dir" >&2
-    exit 2
-  fi
-  ;;
-esac
+dist_dir="$(python3 "$project_root/scripts/build/distribution-path.py" "$dist_dir")"
 
 # Resolves the EasyBarKit checkout selected by SwiftPM.
 resolve_easybar_kit_dependency_path() {

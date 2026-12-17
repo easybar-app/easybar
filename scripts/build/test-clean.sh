@@ -48,3 +48,10 @@ if [ -e "$safe_dist" ]; then
   echo "Safe distribution directory was not removed: $safe_dist" >&2
   exit 1
 fi
+
+# An unavailable Git index must never be interpreted as an empty directory.
+probe="$(mktemp -d "$repo_root/.test-clean-git.XXXXXX")"
+trap 'rm -rf "$tmp_dir" "$probe"' EXIT
+touch "$probe/preserved"
+GIT_DIR="$tmp_dir/missing-repository" assert_rejected "$probe" "could not be checked"
+[ -f "$probe/preserved" ]
