@@ -96,6 +96,7 @@ list)
   [ "${3:-}" = easybar-calendar-agent ]
   ;;
 services)
+  [ "${FAIL_STOP:-}" != yes ] || exit 1
   exit 0
   ;;
 *)
@@ -104,6 +105,18 @@ services)
 esac
 EOF_BREW
 chmod +x "$fake_bin/brew"
+
+# Preserve the desired service state for a retry if brew cannot stop the agent.
+printf 'calendar=stopped\nnetwork=not-installed' >"$service_state_file"
+if PATH="$fake_bin:/usr/bin:/bin" FAIL_STOP=yes FAKE_COMMAND_LOG="$command_log" \
+  "$uninstaller" "${uninstaller_args[@]}" >/dev/null 2>&1; then
+  echo "Expected service restoration failure" >&2
+  exit 1
+fi
+grep -Fxq 'brew services stop easybar-calendar-agent' "$command_log"
+grep -Fxq 'calendar=stopped' "$service_state_file"
+printf 'calendar=started\nnetwork=not-installed\n' >"$service_state_file"
+
 
 PATH="$fake_bin:/usr/bin:/bin" \
   FAKE_COMMAND_LOG="$command_log" \

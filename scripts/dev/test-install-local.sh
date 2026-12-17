@@ -77,6 +77,7 @@ services)
   action=${2:?}
   case "$action" in
   list)
+    [ "${FAKE_LIST_FAILURE:-}" != yes ] || exit 1
     if [ -n "$state_dir" ]; then
       for installed in "$state_dir"/*.installed; do
         [ -e "$installed" ] || continue
@@ -363,6 +364,16 @@ mkdir -p "$brew_state"
 : >"$brew_state/easybar-calendar-agent.installed"
 : >"$brew_state/easybar-network-agent.installed"
 : >"$brew_log"
+
+# A failed query must not be interpreted as a stopped service.
+if PATH="$fake_bin:$PATH" FAKE_LIST_FAILURE=yes FAKE_BREW_STATE="$brew_state" FAKE_LAUNCHCTL_STATE="$launchctl_state" \
+  "$installer" "${installer_args[@]}" >"$tmp_dir/query.log" 2>&1; then
+  echo "Expected Homebrew query failure to abort installation" >&2
+  exit 1
+fi
+grep -Fq 'Cannot determine Homebrew service state' "$tmp_dir/query.log"
+grep -Fxq 'calendar=started' "$service_state_file"
+
 
 if output="$({
   PATH="$fake_bin:$PATH" \

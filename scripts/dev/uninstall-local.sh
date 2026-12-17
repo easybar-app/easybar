@@ -23,6 +23,7 @@ EOF_USAGE
 }
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+source "$script_dir/homebrew-state.sh"
 project_root="$(cd -- "$script_dir/../.." && pwd -P)"
 
 app_dir="${LOCAL_APP_DIR:-$HOME/Applications}"
@@ -99,18 +100,18 @@ remove_path() {
   sudo rm -rf "$path"
 }
 
+# Only previously installed formulas need a service command.
+needs_homebrew_restore() {
+  [ "$1" = started ] || [ "$1" = stopped ]
+}
+
 # Restore the saved Homebrew service state.
 restore_homebrew_service_state() {
   local formula="$1"
   local desired_state="$2"
 
-  if [ "$desired_state" = not-installed ] || [ -z "$desired_state" ]; then
-    return
-  fi
-  if [ -z "$brew_command" ]; then
-    echo "Cannot restore Homebrew service state without brew: $formula" >&2
-    return 1
-  fi
+  needs_homebrew_restore "$desired_state" || return 0
+
   if ! "$brew_command" list --formula "$formula" >/dev/null 2>&1; then
     echo "Homebrew formula is no longer installed; skipping state restore: $formula" >&2
     return
@@ -123,43 +124,13 @@ restore_homebrew_service_state() {
     ;;
   stopped)
     echo "Restoring Homebrew service to stopped: $formula"
-    "$brew_command" services stop "$formula" >/dev/null 2>&1 || true
+    "$brew_command" services stop "$formula" >/dev/null
     ;;
   *)
     echo "Invalid stored Homebrew service state for $formula: $desired_state" >&2
     exit 1
     ;;
   esac
-}
-
-# Return whether stored Homebrew state is valid.
-is_valid_homebrew_state() {
-  case "$1" in
-  started | stopped | not-installed) return 0 ;;
-  *) return 1 ;;
-  esac
-}
-
-# Load saved Homebrew service state.
-load_homebrew_state() {
-  local key
-  local value
-
-  while IFS='=' read -r key value; do
-    case "$key" in
-    calendar) brew_calendar_previous_state="$value" ;;
-    network) brew_network_previous_state="$value" ;;
-    esac
-  done <"$service_state_file"
-
-  if ! is_valid_homebrew_state "$brew_calendar_previous_state"; then
-    echo "Invalid calendar-agent state in $service_state_file" >&2
-    exit 1
-  fi
-  if ! is_valid_homebrew_state "$brew_network_previous_state"; then
-    echo "Invalid network-agent state in $service_state_file" >&2
-    exit 1
-  fi
 }
 
 require_command launchctl
@@ -183,10 +154,7 @@ if [ -f "$service_state_file" ]; then
   load_homebrew_state
 fi
 
-if { [ "$brew_calendar_previous_state" != not-installed ] && \
-  [ -n "$brew_calendar_previous_state" ]; } || \
-  { [ "$brew_network_previous_state" != not-installed ] && \
-    [ -n "$brew_network_previous_state" ]; }; then
+if needs_homebrew_restore "$brew_calendar_previous_state" || needs_homebrew_restore "$brew_network_previous_state"; then
   if [ -z "$brew_command" ]; then
     echo "Cannot restore recorded Homebrew service states because brew is unavailable" >&2
     exit 1
