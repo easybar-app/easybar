@@ -57,19 +57,13 @@ def replace_required(
     pattern: re.Pattern[str],
     replacement: str,
     description: str,
-    expected_count: int = 1,
-) -> tuple[str, bool]:
-    """Replace one required pattern and return the updated text."""
+) -> str:
+    """Replace exactly one field or reject the staged stub before writing."""
     updated, count = pattern.subn(lambda _: replacement, text)
+    if count != 1:
+        raise ValueError(f"Expected 1 {description} occurrence(s), found {count}")
 
-    if count != expected_count:
-        print(
-            f"Expected {expected_count} {description} occurrence(s), found {count}",
-            file=sys.stderr,
-        )
-        return text, False
-
-    return updated, True
+    return updated
 
 
 def semantic_version_core(version: str) -> tuple[str, str, str]:
@@ -115,37 +109,31 @@ def stamp_lua_api(path: Path, version: str) -> int:
 
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as error:
-        print(
-            f"Could not read staged Lua API stub {path}: {error}", file=sys.stderr)
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"Could not read staged Lua API stub {path}: {error}", file=sys.stderr)
         return 1
 
-    text, ok = replace_required(
-        text,
-        LUA_API_HEADER_PATTERN,
-        f"-- EasyBar Lua API stub version: {version}",
-        f"Lua API version header in {path}",
-    )
-    if not ok:
-        return 1
-
-    text, ok = replace_required(
-        text,
-        LUA_API_DOC_PATTERN,
-        f"---@field version string EasyBar application version (`{version}`).",
-        f"Lua API version documentation in {path}",
-        expected_count=1,
-    )
-    if not ok:
-        return 1
-
-    text, ok = replace_required(
-        text,
-        LUA_API_VALUE_PATTERN,
-        f'EasyBar.version = "{version}"',
-        f"EasyBar.version assignment in {path}",
-    )
-    if not ok:
+    try:
+        text = replace_required(
+            text,
+            LUA_API_HEADER_PATTERN,
+            f"-- EasyBar Lua API stub version: {version}",
+            f"Lua API version header in {path}",
+        )
+        text = replace_required(
+            text,
+            LUA_API_DOC_PATTERN,
+            f"---@field version string EasyBar application version (`{version}`).",
+            f"Lua API version documentation in {path}",
+        )
+        text = replace_required(
+            text,
+            LUA_API_VALUE_PATTERN,
+            f'EasyBar.version = "{version}"',
+            f"EasyBar.version assignment in {path}",
+        )
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 1
 
     try:

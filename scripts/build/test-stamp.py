@@ -96,6 +96,23 @@ class StampTests(unittest.TestCase):
             self.assertEqual(result, 1)
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
+    def test_duplicate_assignment_leaves_stub_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "easybar_api.lua"
+            original = (
+                "-- EasyBar Lua API stub version: dev\n"
+                "---@field version string EasyBar application version (`dev`).\n"
+                'EasyBar.version = "dev"\n'
+                'EasyBar.version = "dev"\n'
+            )
+            path.write_text(original, encoding="utf-8")
+
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(stamp.stamp_lua_api(path, "1.2.3"), 1)
+
+            self.assertIn("found 2", errors.getvalue())
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
     def test_lua_api_write_failure_keeps_original_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "easybar_api.lua"
