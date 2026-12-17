@@ -1,138 +1,101 @@
 import AppKit
 import EasyBarKit
-import EasyBarShared
-import SwiftUI
 
 /// Hosts the customizable top-edge EasyBar panel.
 @MainActor
-final class BarWindowController: NSWindowController, EasyBarSurfaceController {
+final class BarWindowController: NSObject, EasyBarSurfaceController {
   /// Shared services used to create menus and report frontend lifecycle events.
   private let context: EasyBarSurfaceContext
 
-  /// Observable state that defines the bar's widgets and visual configuration.
-  private let presentationModel: EasyBarPresentationModel
+  /// Panel created on the first presentation with an available display.
+  private var panel: BarPanel?
 
-  /// Creates the fixed top-edge window for one shared EasyBar surface context.
+  /// Requested visibility survives display disconnection until the runtime hides or stops the bar.
+  private enum State {
+    case hidden, presented, stopped
+  }
+
+  /// Current lifecycle state requested by EasyBarKit.
+  private var state = State.hidden
+
+  /// Listens for display changes even when no screen is connected at launch.
   init(context: EasyBarSurfaceContext) {
     self.context = context
-    self.presentationModel = context.presentationModel
+    super.init()
 
-    guard let screen = Self.preferredScreen() else {
-      preconditionFailure("EasyBar requires an available display")
-    }
-    let frame = Self.makeFrame(for: screen, style: context.presentationModel.barStyle)
-
-    context.logger.debug(
-      "bar window initial",
-      .field("target_frame", NSStringFromRect(frame))
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(screenParametersChanged(_:)),
+      name: NSApplication.didChangeScreenParametersNotification,
+      object: nil
     )
-
-    let window = BarPanel(
-      contentRect: frame,
-      styleMask: [.borderless, .nonactivatingPanel],
-      backing: .buffered,
-      defer: false
-    )
-
-    window.level = .statusBar
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.hasShadow = false
-    window.hidesOnDeactivate = false
-    window.isFloatingPanel = true
-    window.becomesKeyOnlyIfNeeded = false
-    window.isMovable = false
-    window.isMovableByWindowBackground = false
-    window.collectionBehavior = [
-      .canJoinAllSpaces,
-      .stationary,
-      .fullScreenAuxiliary,
-      .ignoresCycle,
-    ]
-
-    let hostingView = BarHostingView(
-      rootView: BarContentView(presentationModel: context.presentationModel)
-    )
-    hostingView.frame = NSRect(origin: .zero, size: frame.size)
-    hostingView.autoresizingMask = [.width, .height]
-    window.contentView = hostingView
-
-    Self.apply(frame: frame, to: window, display: false)
-
-    super.init(window: window)
-
-    window.contextMenuProvider = { showDeveloperSection in
-      context.makeBarContextMenu(showDeveloperSection: showDeveloperSection)
-    }
   }
 
-  /// Storyboard decoding is unsupported because the bar is assembled programmatically.
-  @available(*, unavailable)
-  required init?(coder: NSCoder) {
-    nil
+  /// Repositions the bar when displays are added, removed, or resized.
+  @objc private func screenParametersChanged(_ notification: Notification) {
+    reloadLayout()
   }
 
-  /// Reapplies screen-dependent bar geometry after presentation settings change.
-  func reloadLayout() {
-    guard let window else {
-      context.logger.warn("bar window reloadLayout skipped because window is unavailable")
-      return
-    }
-
-    guard let screen = Self.preferredScreen(for: window) else {
-      context.logger.warn("bar window reloadLayout skipped because no display is available")
-      return
-    }
-    let frame = Self.makeFrame(for: screen, style: presentationModel.barStyle)
-
-    Self.apply(frame: frame, to: window, display: true)
-  }
-
-  /// Presents the bar above normal application windows without activating it.
+  /// Presents the bar without activating it, deferring creation until a display is available.
   func present() {
-    guard let window else {
-      context.logger.warn("bar window present skipped because window is unavailable")
+    guard state != .stopped else { return }
+
+    state = .presented
+    reloadLayout()
+  }
+
+  /// Applies the latest configuration only while the runtime wants a visible bar.
+  func reloadLayout() {
+    guard state == .presented else { return }
+    guard let screen = panel?.screen ?? NSScreen.main ?? NSScreen.screens.first else {
+      panel?.orderOut(nil)
+      context.logger.warn("bar presentation deferred until a display is available")
       return
     }
 
-    window.orderFrontRegardless()
-  }
-
-  /// Removes the bar from the screen while preserving its window state.
-  func hide() {
-    window?.orderOut(nil)
-  }
-
-  /// Closes the bar window and releases its AppKit resources.
-  func stop() {
-    (window as? BarPanel)?.contextMenuProvider = nil
-    window?.orderOut(nil)
-    close()
-  }
-
-  /// Returns the window's display or the current system fallback display.
-  private static func preferredScreen(for window: NSWindow? = nil) -> NSScreen? {
-    window?.screen ?? NSScreen.main ?? NSScreen.screens.first
-  }
-
-  /// Applies a fixed panel frame without retaining constraints from the previous bar height.
-  private static func apply(frame: NSRect, to window: NSWindow, display: Bool) {
-    window.minSize = frame.size
-    window.maxSize = frame.size
-    window.setFrame(frame, display: display)
-  }
-
-  /// Computes the screen frame used by the current bar appearance.
-  private static func makeFrame(
-    for screen: NSScreen,
-    style: EasyBarPresentationModel.BarStyle
-  ) -> NSRect {
-    let topEdge = style.extendBehindNotch ? screen.frame.maxY : screen.visibleFrame.maxY
-
-    return BarFrameLayout.frame(
+    let style = context.presentationModel.barStyle
+    let frame = BarFrameLayout.frame(
       in: screen.frame,
-      topEdge: topEdge,
+      visibleFrame: screen.visibleFrame,
+      extendBehindNotch: style.extendBehindNotch,
       height: style.height
     )
+
+    if let panel {
+      panel.apply(frame: frame)
+    } else {
+      panel = makePanel(frame: frame)
+    }
+
+    if panel?.isVisible == false {
+      panel?.orderFrontRegardless()
+    }
+  }
+
+  /// Connects the panel to the shared menu and presentation model.
+  private func makePanel(frame: NSRect) -> BarPanel {
+    context.logger.debug("bar window initial", .field("target_frame", NSStringFromRect(frame)))
+
+    let panel = BarPanel(frame: frame, presentationModel: context.presentationModel)
+    panel.contextMenuProvider = { [context] showDeveloperSection in
+      context.makeBarContextMenu(showDeveloperSection: showDeveloperSection)
+    }
+    return panel
+  }
+
+  /// Hides the panel without discarding its widget views.
+  func hide() {
+    guard state != .stopped else { return }
+
+    state = .hidden
+    panel?.orderOut(nil)
+  }
+
+  /// Prevents pending runtime callbacks from reopening the panel during shutdown.
+  func stop() {
+    state = .stopped
+    NotificationCenter.default.removeObserver(self)
+    panel?.close()
+    panel = nil
   }
 }

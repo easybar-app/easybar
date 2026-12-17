@@ -7,7 +7,8 @@ final class BarFrameLayoutTests: XCTestCase {
   func testFrameOccupiesFullWidthAtSelectedTopEdge() {
     let frame = BarFrameLayout.frame(
       in: NSRect(x: -1_440, y: 0, width: 1_440, height: 900),
-      topEdge: 900,
+      visibleFrame: NSRect(x: -1_440, y: 0, width: 1_440, height: 870),
+      extendBehindNotch: true,
       height: 32
     )
 
@@ -20,7 +21,8 @@ final class BarFrameLayoutTests: XCTestCase {
 
     let frame = BarFrameLayout.frame(
       in: screenFrame,
-      topEdge: usableFrame.maxY,
+      visibleFrame: usableFrame,
+      extendBehindNotch: false,
       height: 30
     )
 
@@ -30,7 +32,8 @@ final class BarFrameLayoutTests: XCTestCase {
   func testFramePreservesFractionalGeometry() {
     let frame = BarFrameLayout.frame(
       in: NSRect(x: 10.5, y: 20.25, width: 900.75, height: 600.5),
-      topEdge: 620.75,
+      visibleFrame: .zero,
+      extendBehindNotch: true,
       height: 27.5
     )
 
