@@ -8,6 +8,7 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 source "$repo_root/scripts/release/archive-utils.sh"
 
 tmp_dir="$(mktemp -d)"
+tmp_dir="$(cd -- "$tmp_dir" && pwd -P)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 # Assert that an archive has the expected top-level entries.
@@ -171,6 +172,10 @@ if [ -n "$leftovers" ]; then
   exit 1
 fi
 
+rm -f "$fake_bin/zip"
+real_mv="$(command -v mv)"
+real_cp="$(command -v cp)"
+
 # Reject a failed publish without leaving a mix of old and new release archives.
 cat >"$fake_bin/mv" <<'EOF_MV'
 #!/usr/bin/env bash
@@ -187,13 +192,14 @@ chmod +x "$fake_bin/mv"
 
 if PATH="$fake_bin:$PATH" \
   FAIL_PUBLISH_DESTINATION="$calendar_archive" \
-  REAL_MV="$(command -v mv)" \
+  REAL_MV="$real_mv" \
   "$repo_root/scripts/release/package.sh" \
   --version 9.8.7-dev.test \
-  --dist-dir "$dist_dir" >/dev/null 2>&1; then
+  --dist-dir "$dist_dir" >"$tmp_dir/publish.log" 2>&1; then
   echo "Expected archive publication failure" >&2
   exit 1
 fi
+grep -Fq "Could not publish release archive: $calendar_archive" "$tmp_dir/publish.log"
 
 cmp -s "$main_archive" "$tmp_dir/main.expected"
 cmp -s "$calendar_archive" "$tmp_dir/calendar.expected"
@@ -204,17 +210,41 @@ if find "$dist_dir" -maxdepth 1 -name '.easybar-package.*' | grep -q .; then
   exit 1
 fi
 
+# Simulate a second failure while restoring the first archive.
+cat >"$fake_bin/cp" <<'EOF_CP'
+#!/usr/bin/env bash
+if [ "${*: -1}" = "$FAIL_RESTORE_DESTINATION" ]; then
+  exit 1
+fi
+exec "$REAL_CP" "$@"
+EOF_CP
+chmod +x "$fake_bin/cp"
+
+if PATH="$fake_bin:$PATH" \
+  FAIL_PUBLISH_DESTINATION="$calendar_archive" \
+  FAIL_RESTORE_DESTINATION="$main_archive" \
+  REAL_MV="$real_mv" REAL_CP="$real_cp" \
+  "$repo_root/scripts/release/package.sh" \
+  --version 9.8.7-dev.test --dist-dir "$dist_dir" >"$tmp_dir/rollback.log" 2>&1; then
+  echo "Expected archive rollback failure" >&2
+  exit 1
+fi
+grep -Fq 'Backups retained in' "$tmp_dir/rollback.log" || { cat "$tmp_dir/rollback.log"; exit 1; }
+cmp -s "$dist_dir"/.easybar-package.*/previous/"${main_archive##*/}" "$tmp_dir/main.expected"
+rm -f "$fake_bin/cp"
+
 # A failed first-time publication must not leave a partial set of archives.
 rm -f "$main_archive" "$calendar_archive" "$network_archive"
 if PATH="$fake_bin:$PATH" \
   FAIL_PUBLISH_DESTINATION="$calendar_archive" \
-  REAL_MV="$(command -v mv)" \
+  REAL_MV="$real_mv" \
   "$repo_root/scripts/release/package.sh" \
   --version 9.8.7-dev.test \
-  --dist-dir "$dist_dir" >/dev/null 2>&1; then
+  --dist-dir "$dist_dir" >"$tmp_dir/publish.log" 2>&1; then
   echo "Expected first-time archive publication failure" >&2
   exit 1
 fi
+grep -Fq "Could not publish release archive: $calendar_archive" "$tmp_dir/publish.log"
 
 [ ! -e "$main_archive" ]
 [ ! -e "$calendar_archive" ]

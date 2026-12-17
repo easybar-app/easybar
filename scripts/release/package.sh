@@ -119,9 +119,13 @@ package_zip_stage="$stage_root/EasyBar-$version.zip"
 calendar_agent_zip_stage="$stage_root/EasyBarCalendarAgent-$version.zip"
 network_agent_zip_stage="$stage_root/EasyBarNetworkAgent-$version.zip"
 
-# Remove temporary files created by the script.
+keep_stage=false
+
+# Retain the original archives for manual recovery if rollback failed.
 cleanup() {
-  rm -rf "$stage_root"
+  if [ "$keep_stage" = false ]; then
+    rm -rf "$stage_root"
+  fi
 }
 trap cleanup EXIT
 
@@ -210,7 +214,7 @@ publish_archives() {
   for index in "${!published_archives[@]}"; do
     target="${published_archives[$index]}"
     if [ -e "$target" ] || [ -L "$target" ]; then
-      cp -p "$target" "$backups_dir/$index"
+      cp -p "$target" "$backups_dir/${target##*/}"
     fi
   done
 
@@ -224,7 +228,7 @@ publish_archives() {
     # Roll back every archive that was successfully replaced.
     for ((index -= 1; index >= 0; index--)); do
       target="${published_archives[$index]}"
-      backup="$backups_dir/$index"
+      backup="$backups_dir/${target##*/}"
       if [ -e "$backup" ]; then
         cp -p "$backup" "$target" || rollback_failed=true
       else
@@ -232,7 +236,8 @@ publish_archives() {
       fi
     done
     if [ "$rollback_failed" = true ]; then
-      echo "Could not completely restore previous release archives" >&2
+      keep_stage=true
+      echo "Could not completely restore previous release archives. Backups retained in $backups_dir" >&2
     fi
     return 1
   done
