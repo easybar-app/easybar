@@ -18,6 +18,13 @@ widgets with custom Lua widgets and integrates with AeroSpace.
 See more screenshots in the [EasyBar overview](https://easybar.dev/products/easybar/) and the
 [built-in widget guides](https://easybar.dev/products/easybar/configuration/builtins/).
 
+## Manage widgets
+
+Open **Manage Widgets…** from the menu bar icon or right-click an empty part of the bar. In
+**Built-in Widgets**, toggle visibility, choose a position and enter a sort order. Lower numbers
+come first. Grouped widgets inherit their group's position. **Save** updates the configuration
+and reloads it. **Active Widgets** shows the current top-level widgets, including Lua widgets.
+
 ## Requirements
 
 - macOS 14 Sonoma or newer
